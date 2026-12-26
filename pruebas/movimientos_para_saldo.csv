@@ -1,0 +1,18 @@
+﻿sucursal,familia,estado,fecha,comprobante,moneda,importe,pendiente,debe,haber,saldo,comentario
+Sucursal 1,Mercadería,,2026-11-16,Saldo inicial,$,0,0,0,0,0,
+Sucursal 1,Mercadería,Sin asignar,2026-11-23,Cred 501,$,50000,30000,50000,0,50000,
+Sucursal 1,Mercadería,Sin asignar,2026-11-30,Cred 502,$,20000,20000,20000,0,70000,
+Sucursal 1,Mercadería,Asignado,2026-12-02,RP 021226,$,-20000,0,0,20000,50000,Pago del 23/11 al 29/11
+Sucursal 1,Insumos,,2026-11-16,Saldo inicial,$,0,0,0,0,0,
+Sucursal 1,Insumos,Sin asignar,2026-11-30,Cred 503,$,8500,8500,8500,0,8500,
+Sucursal 2,Mercadería,,2026-11-16,Saldo inicial,$,0,0,0,0,0,
+Sucursal 2,Mercadería,Sin asignar,2026-11-23,Cred 504,$,45000,45000,45000,0,45000,
+Sucursal 2,Mercadería,Sin asignar,2026-11-30,Cred 505,$,24300,24300,24300,0,69300,
+Sucursal 2,Insumos,,2026-11-16,Saldo inicial,$,0,0,0,0,0,
+Sucursal 2,Insumos,Sin asignar,2026-11-30,Cred 506,$,5000,5000,5000,0,5000,
+Sucursal 3,Mercadería,,2026-11-16,Saldo inicial,$,0,0,0,0,0,
+Sucursal 3,Mercadería,Asignado,2026-11-16,Cred 507,$,12000,0,12000,0,12000,
+Sucursal 3,Mercadería,Asignado,2026-11-25,RP 251126,$,-12000,0,0,12000,0,Pago del 16/11 al 22/11
+Sucursal 3,Mercadería,Sin asignar,2026-11-30,Cred 508,$,15000,15000,15000,0,15000,
+Sucursal 3,Insumos,,2026-11-16,Saldo inicial,$,0,0,0,0,0,
+Sucursal 3,Insumos,Sin asignar,2026-11-30,Cred 509,$,7600,7600,7600,0,7600,

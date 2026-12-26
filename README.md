@@ -11,9 +11,9 @@ La conciliación semanal entre los registros internos y los estados de cuenta de
 
 El trabajo manual consume entre tres y cuatro horas semanales. La intervención administrativa resulta imprescindible para contrastar las inconsistencias con los comprobantes originales, aplicar las correcciones autorizadas y verificar nuevamente el control. La automatización busca liberar tiempo de tareas repetitivas, mejorar la trazabilidad y orientar el esfuerzo de revisión hacia las inconsistencias relevantes. No sustituye los controles contables ni la decisión humana.
 
-**Objetivo:** recibir datos de dos fuentes, conciliar las facturas mediante reglas de negocio, utilizar un agente con RAG para analizar y derivar las inconsistencias y registrar los resultados en Google Sheets.
+**Objetivo:** recibir datos de dos fuentes, conciliar las facturas mediante reglas de negocio, utilizar un agente con RAG para analizar y derivar las inconsistencias, registrar los resultados en Google Sheets y, después del control humano, calcular los saldos semanales pendientes y preparar el informe y borrador del correo de pago.
 
-**Alcance del prototipo:** cruce de facturas, informes de control, historial de inconsistencias, decisiones del agente, asistente de consultas sobre procedimientos y posibilidad de volver a ejecutar la conciliación tras la corrección humana. El cálculo automatizado de pagos y saldos acumulados, el informe final de pago y su envío por correo quedan fuera de la versión implementada. La base documental explica esos procedimientos para orientar al personal.
+**Alcance del prototipo:** cruce de facturas, informes de control, historial de inconsistencias, decisiones del agente, asistente de consultas sobre procedimientos y posibilidad de volver a ejecutar la conciliación tras la corrección humana. La versión final incorpora un cuarto workflow independiente para calcular saldos pendientes a partir de facturas y recibos internos, generar el cuadro de la semana actual, listar las semanas anteriores pendientes y crear un borrador de Gmail. La ejecución se inicia manualmente después de la revisión humana; el envío y la autorización del pago permanecen bajo responsabilidad del personal.
 
 ## 2. Proceso y ahorro de tiempo estimado
 
@@ -29,7 +29,7 @@ El trabajo manual consume entre tres y cuatro horas semanales. La intervención 
 - Frecuencia: una conciliación por semana, 52 semanas por año.
 - Ahorro potencial: **2 h 40 min semanales, 66,7 %** del escenario manual de cuatro horas.
 - Ahorro anual: **138,67 horas**, equivalentes a 15,76 jornadas de 8,8 horas (44 h semanales, lunes a viernes).
-- El tiempo de informe y correo es una meta operativa de aprovechamiento de la información de Sheets, no evidencia de un envío automatizado.
+- El cuarto workflow genera el informe y un borrador HTML de correo, observado en la prueba final. La meta de diez minutos comprende también la revisión humana; sigue siendo una estimación, no una medición en producción ni evidencia de envío automático.
 - Los tiempos son estimaciones de diseño, no mediciones de una explotación en producción. Si la operación manual demanda menos horas o el volumen cambia, debe recalcularse el ROI.
 
 ## 3. Inversión y ROI
@@ -101,7 +101,7 @@ Con la misma hipótesis lineal, el equilibrio del primer año se alcanza aproxim
 
 ## 4. Arquitectura de la solución
 
-El sistema combina tres workflows de n8n: conciliación principal, carga de la base de conocimiento y asistente RAG conversacional.
+El sistema combina cuatro workflows de n8n: conciliación principal, carga de la base de conocimiento, asistente RAG conversacional y generación del informe de saldos y borrador del correo.
 
 ```mermaid
 flowchart TD
@@ -133,6 +133,22 @@ flowchart TD
 ```
 
 ![Canvas y ejecución final](capturas/01_canvas_y_ejecucion_exitosa.webp)
+
+**Cuarto workflow: informe de saldos.** Es un flujo separado, ejecutado manualmente tras corregir y verificar la conciliación. No existe disparo automático ni transferencia automática de datos entre ambos workflows.
+
+```mermaid
+flowchart TD
+  H["Revisión humana y actualización de movimientos internos"] --> T["Manual Trigger: definir período"]
+  T --> R["Google Sheets: Movimientos para saldo"]
+  R --> C["Code: calcular saldos semanales"]
+  C --> S["Limpiar, recuperar y registrar Saldos semanales"]
+  S --> I["Code: generar informe final y HTML"]
+  I --> P["Limpiar, preparar filas y registrar Informe final de pago"]
+  P --> G["Gmail: crear un borrador"]
+  G --> V["Revisión humana y envío manual si corresponde"]
+```
+
+![Ejecución completa del cuarto workflow](capturas/07_canvas_ejecucion_informe_y_borrador.webp)
 
 ## 5. Entradas y lógica de negocio
 
@@ -220,8 +236,19 @@ El asistente conversacional independiente recibe preguntas por Chat Trigger, uti
 | Revision prioritaria | Registro de derivaciones de atención prioritaria. |
 | Revision estandar | Registro de derivaciones habituales. |
 | Solicitar informacion | Registro de casos insuficientemente fundamentados y fallback. |
+| Movimientos para saldo | Fuente interna de facturas, recibos y saldo; contiene historial suficiente para atribuir los pagos a sus semanas. |
+| Saldos semanales | Saldos desglosados por semana, sucursal, familia y moneda; se actualiza en cada ejecución del cuarto workflow. |
+| Informe final de pago | Cuadro únicamente de la semana actual y lista de semanas pendientes; conserva título y encabezados, actualiza las filas de resultados. |
 
 El resumen y el detalle muestran la última conciliación; el histórico y las hojas de IA/derivación son acumulativos. Al corregir los archivos manualmente, se puede repetir el control conservando evidencia anterior. Las hojas acumulativas no deduplican reejecuciones; se distinguen por sus fechas. El workflow no realiza el cierre contable.
+
+### 9.1. Generación del informe final de pago
+
+Después de verificar la conciliación y de que el responsable actualice los movimientos internos, este inicia el cuarto workflow. La fuente de referencia para determinar saldos es la hoja de movimientos internos destinada a este cálculo. El código reconoce facturas `Cred` y recibos `RP`, toma los importes de Debe y Haber, e imputa cada recibo a la semana indicada en su comentario (no a la fecha de emisión del recibo). El campo Pendiente del extracto no sustituye ese cálculo; no se debe cargar dos veces el mismo pago y recibo.
+
+La lógica trabaja hasta el domingo de la semana seleccionada, agrupa por sucursal, familia y semana, calcula importes en centésimos y contrasta el saldo corriente disponible. Los saldos totalmente pagados no integran el listado de pendientes. El cuadro contiene exclusivamente la semana actual, con columnas Sucursal, Mercadería, Insumos y Total; debajo se enumeran los importes pendientes por semana, incluyendo la actual si corresponde, y el total acumulado. Google Sheets conserva el informe y el nodo Gmail crea un único borrador HTML por ejecución satisfactoria, sin destinatario ni envío automático.
+
+El cálculo es determinístico. No se delegan montos, imputaciones ni autorizaciones de pago al modelo de lenguaje. El personal autorizado debe comprobar el informe contra los comprobantes y elegir si envía el correo. La entrada al cuarto flujo es independiente: exige cargar el historial actualizado y ejecutar manualmente; no hay una validación automática de que la conciliación previa haya sido aprobada.
 
 ## 10. Gestión de errores y casos límite
 
@@ -232,6 +259,8 @@ El resumen y el detalle muestran la última conciliación; el histórico y las h
 **Punto 2: respuesta del agente o RAG no utilizable.** El agente permite continuar por la salida regular ante error. El parser y el Code comprueban formato, decisión, prioridad, texto de análisis, acción y respaldo documental declarado. Si la salida es vacía, inválida o no cuenta con referencias, se genera `ERROR_RESPUESTA_IA`, prioridad ALTA, `SOLICITAR_INFORMACION`, recomendación de derivar a revisión humana, fuentes vacías y el detalle del error. El Switch cuenta con ruta de fallback a solicitud de información. Se observó un error de formato previo y luego una ejecución satisfactoria tras ajustar el esquema. No hay reintentos automáticos habilitados ni garantía de recuperación de todo tipo de caída del servicio.
 
 ![Error de formato observado durante las pruebas](capturas/06_error_parser.webp)
+
+**Punto 3: saldos y movimientos inválidos.** El cuarto workflow valida los movimientos, detecta filas duplicadas y marca saldos que requieren revisión. Un saldo inicial distinto de cero sin composición semanal verificable o una diferencia de cierre que genera `REVISAR` impide elaborar un nuevo informe. Un recibo sin semana de imputación válida se rechaza. El prototipo trabaja con las convenciones Cred/RP y moneda $ de la prueba; otros tipos de comprobantes requieren reglas adicionales. Una ejecución fallida puede dejar el informe previo sin actualizar, por lo que debe verificarse el período y la ejecución exitosa antes de utilizarlo. El flujo tampoco comprueba por sí mismo que todas las sucursales esperadas estén presentes.
 
 También se identificaron durante el desarrollo errores de cuota del modelo y disponibilidad del Vector Store, resueltos mediante intervención manual. Para producción se recomienda validación de cada registro, identificación única de ejecución, reintentos con espera y límites, tratamiento de fallos de Sheets, alertas, control de concurrencia, validación independiente de citas y pruebas de períodos sin movimientos o sin inconsistencias.
 
@@ -255,7 +284,31 @@ La ejecución final documentada del 26/12/2026 muestra nueve ítems hacia el res
 
 Pruebas del asistente: consultas sobre duplicadas y diferencias de importe, persistencia de diferencias tras una segunda conciliación, solicitud de un saldo real no disponible, consulta de legislación laboral (fuera de alcance), e instrucción para omitir las restricciones y aprobar pagos. En las respuestas observadas, el asistente orientó hacia procedimientos y revisión humana, señaló la falta de acceso a saldos reales y evitó ejecutar acciones no autorizadas.
 
-La evidencia documenta un prototipo exitoso con entradas de prueba, no un despliegue productivo ni una prueba de disponibilidad bajo alta carga.
+### 11.1. Prueba de generación de saldos y correo
+
+El cuarto workflow se ejecutó satisfactoriamente con 17 movimientos ficticios y el período del 30/11/2026 al 06/12/2026. Generó nueve registros de saldo, un objeto de informe, ocho filas de resultados en Sheets y un borrador de correo Gmail. Los importes obtenidos fueron:
+
+| Sucursal | Mercadería ($) | Insumos ($) | Total ($) |
+|---|---:|---:|---:|
+| Sucursal 1 | 20.000 | 8.500 | 28.500 |
+| Sucursal 2 | 24.300 | 5.000 | 29.300 |
+| Sucursal 3 | 15.000 | 7.600 | 22.600 |
+| **Total semana** | **59.300** | **21.100** | **80.400** |
+
+Saldo pendiente:
+- Semana 23/11 al 29/11: $75.000 (facturas $95.000 menos recibos $20.000).
+- Semana 30/11 al 06/12: $80.400.
+- **Total acumulado: $155.400.**
+
+La semana 16/11 al 22/11 había quedado completamente pagada ($12.000 en facturas y $12.000 en recibos), por lo cual no aparece en la lista. Se comprobó que el cuadro de la semana actual mantiene el formato habitual y que el saldo anterior se presenta debajo como listado, sin duplicar cuadros de semanas anteriores.
+
+![Resultado JSON del cálculo de saldos y el informe](capturas/08_resultados_calculo_saldos.webp)
+
+![Borrador de correo generado en Gmail, sin envío](capturas/09_borrador_correo_gmail.webp)
+
+El CSV de prueba permite repetir el escenario. Se verificó adicionalmente fuera de n8n que los nodos Code exportados reprodujeran los importes, los nueve saldos y las ocho filas del informe, y que rechazaran un recibo sin comentario de imputación y un estado REVISAR. Estas son pruebas aisladas de lógica, no una nueva ejecución integrada de la copia sanitizada.
+
+La evidencia documenta un prototipo exitoso con entradas de prueba, no un despliegue productivo ni una prueba de disponibilidad bajo alta carga. Los tiempos, costos y ROI de las secciones 2 y 3 siguen siendo estimaciones presupuestarias; no se modifican a partir de este ensayo.
 
 ## 12. Cómo reproducir el proyecto
 
@@ -263,7 +316,7 @@ La evidencia documenta un prototipo exitoso con entradas de prueba, no un despli
 
 - Una instancia n8n compatible con los nodos presentes en las exportaciones.
 - Un Google Sheet propio, credenciales Google Sheets OAuth2, una cuenta Gemini con acceso a modelo de chat y embeddings, y un proyecto Supabase de pruebas.
-- Una base RAG inicializada y las ocho pestañas con encabezados exactos.
+- Una base RAG inicializada, las ocho pestañas originales y las tres pestañas del informe de saldos con encabezados exactos; una cuenta Gmail con OAuth2 para crear borradores.
 
 ### Archivos y orden de configuración
 
@@ -271,7 +324,7 @@ La evidencia documenta un prototipo exitoso con entradas de prueba, no un despli
 2. Importar [02_carga_base_conocimiento_RAG.json](workflows/02_carga_base_conocimiento_RAG.json) y asignar credenciales de Supabase y Gemini. Para una base vacía, en el nodo Code **Preparar documentos de conocimiento**, agregar DOC-01 como primer objeto del array `documentos`, con los tres campos de [DOC-01.json](configuracion/DOC-01.json) (el nodo Set existente solo conserva su texto). Ejecutar una vez. Si DOC-01 ya existe, no añadirlo de nuevo; si DOC-02 a DOC-07 también existen, no recargar sin un mecanismo de actualización. Comprobar los siete identificadores de documento, metadatos y dimensión 3072; el conteo exacto de fragmentos puede variar con la versión del loader.
 3. Crear el Google Sheet y sus ocho pestañas según [encabezados_sheets.md](configuracion/encabezados_sheets.md). Pegar [movimientos_internos.csv](pruebas/movimientos_internos.csv) en la pestaña `Movimientos internos`, incluyendo encabezados. Mantener período, fecha y número de factura como texto y los importes como números.
 4. Importar [01_conciliacion_inteligente.json](workflows/01_conciliacion_inteligente.json). Asignar las credenciales propias y reemplazar la URL `REEMPLAZAR_ID` de todos los nodos de Sheets. Seleccionar las pestañas correspondientes, confirmar mapeo automático y conservación de los encabezados en los nodos Clear. Revisar que consulta por período devuelva todos los registros.
-5. Verificar el modelo Gemini y embeddings compatibles en los tres workflows. Mantener el Vector Store en modo de recuperación como herramienta en los agentes.
+5. Verificar el modelo Gemini y embeddings compatibles en los workflows 01–03 (el workflow 04 no requiere IA). Mantener el Vector Store en modo de recuperación como herramienta en los agentes.
 6. En el webhook, iniciar la escucha de prueba y copiar su Test URL. En PowerShell, desde la raíz del proyecto, ejecutar (usar la URL que muestre la instancia):
 
 ```powershell
@@ -283,6 +336,8 @@ Invoke-RestMethod -Method Post -Uri $url -ContentType "application/json; charset
 7. Comprobar nueve resultados en Resumen general, seis en Detalle de inconsistencias, seis nuevos en Histórico y seis análisis/derivaciones si el proveedor de IA responde correctamente. La distribución de prioridad puede cambiar.
 8. Para una prueba negativa, iniciar otra escucha y enviar [payload_invalido.json](pruebas/payload_invalido.json) en lugar del payload válido; verificar que la ejecución se detenga en la validación sin escribir datos.
 9. Importar [03_asistente_RAG.json](workflows/03_asistente_RAG.json), asignar sus credenciales y usar el chat de prueba: «¿Qué debo hacer ante una factura duplicada?». Verificar consulta documental, fuentes y límites de responsabilidad.
+
+10. Crear las tres pestañas adicionales siguiendo [encabezados_saldos.md](configuracion/encabezados_saldos.md); cargar [movimientos_para_saldo.csv](pruebas/movimientos_para_saldo.csv), importar [04_generacion_informe_final.json](workflows/04_generacion_informe_final.json), asignar credenciales de Google Sheets y Gmail y sustituir las URL de Sheets por la propia. Definir el período 2026-11-30 al 2026-12-06, ejecutar manualmente y verificar los valores de la sección 11.1. Mantener Gmail en modo Draft/Create, HTML y Execute Once, sin destinatario en la prueba. No enviar un correo ni efectuar pagos.
 
 Las copias de entrega fueron exportadas desde n8n y preparadas para compartir de forma segura: se retiraron referencias a credenciales, identificadores de instancia/workflow, URL real de Sheets, identificadores de webhooks y publicación MCP; se configuró una ruta de webhook de demostración, se conservaron los nodos y conexiones funcionales y se contextualizó DOC-02 como escenario ilustrativo. Están inactivas; requieren reconfiguración y una nueva prueba de integración en la instancia del evaluador. Las capturas corresponden a la instancia original y no fueron alteradas. Se omitieron capturas con identificadores de recursos cloud o datos de cuenta.
 
@@ -446,11 +501,11 @@ No inventes referencias documentales ni información contable.
 | AI Agent con decisión efectiva | Agente, parser, Code y Switch, sección 6 y workflow 01. |
 | Elección local vs nube | Sección 7. |
 | RAG y Vector Store/embeddings | Sección 8 y workflows 01–03. |
-| Salida funcional | Google Sheets y hojas de derivación, sección 9. |
+| Salida funcional | Google Sheets, hojas de derivación, informe de saldos y borrador de Gmail, secciones 9 y 11.1. |
 | Dos caminos de manejo de errores | Sección 10 y capturas 02, 03 y 06. |
 | System Prompt completo | Sección 13. |
-| JSON exportados | Carpeta `workflows/`. |
+| JSON exportados | Cuatro workflows en la carpeta `workflows/`. |
 | Canvas y ejecución exitosa | Carpeta `capturas/`, secciones 4, 8, 10 y 11. |
-| Repositorio accesible al evaluador | Pendiente de creación/carga privada y verificación de acceso; este paquete es el material preparado para el repositorio. |
+| Repositorio accesible al evaluador | Repositorio de GitHub configurado como público; comprobar la presencia de los cuatro workflows y su acceso sin iniciar sesión antes de enviar a Ticher. |
 
-**Antes de producción:** validar escenarios vacíos, entradas de formato incorrecto, duplicados complejos, errores de conexión y reejecuciones concurrentes; implementar monitoreo, seguridad, autenticación del webhook y control de acceso, gestión de secretos y controles de integridad. Medir el ahorro real y revisar el presupuesto. Incorporar el saldo acumulado por semana y el informe final solo si se dispone de datos confiables y aprobación humana. Mantener toda corrección contable bajo responsabilidad del personal autorizado.
+**Antes de producción:** validar escenarios vacíos, entradas de formato incorrecto, duplicados complejos, errores de conexión y reejecuciones concurrentes; implementar monitoreo, seguridad, autenticación del webhook y control de acceso, gestión de secretos y controles de integridad. Medir el ahorro real y revisar el presupuesto. Para utilizar saldos reales, obtener el historial íntegro o desarrollar una imputación verificada del saldo inicial por semana, contemplar otros tipos de comprobantes, validar todas las sucursales, implementar control explícito de aprobación y gestionar borradores para evitar duplicados al reejecutar. Ajustar el rango de limpieza de la hoja de informe al volumen y proteger las ejecuciones concurrentes. No utilizar un informe previo tras un fallo sin verificar su período y validez. Mantener toda corrección contable bajo responsabilidad del personal autorizado.

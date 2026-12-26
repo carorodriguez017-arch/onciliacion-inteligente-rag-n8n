@@ -1,0 +1,514 @@
+{
+  "name": "Proyecto Final - Generación de informe de saldos",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a340fa7b-6ea4-400b-a756-16b06dcd8839",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d75e0e37-c7db-44eb-a80d-e22c4b8f26c4",
+              "name": "semana_inicio",
+              "value": "2026-11-30",
+              "type": "string"
+            },
+            {
+              "id": "ad80bd46-ce49-415c-b6e1-3af5abeeb1b6",
+              "name": "semana_fin",
+              "value": "2026-12-06",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        176,
+        0
+      ],
+      "id": "715686dc-6efc-421d-af5e-716fc3cf9193",
+      "name": "Definir periodo de pago"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/REEMPLAZAR_ID/edit",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Movimientos para saldo",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        352,
+        0
+      ],
+      "id": "bd0b7fc2-00fb-452b-96f2-6c421e8d8ab2",
+      "name": "Leer movimientos para saldo"
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Definir periodo de pago').first().json;\nconst DAY = 86400000;\nconst fechaEjecucion = new Date().toISOString();\n\nfunction fecha(v) {\n  if (typeof v === 'number' && Number.isFinite(v)) {\n    return new Date(\n      Date.UTC(1899, 11, 30) + Math.floor(v) * DAY\n    ).toISOString().slice(0, 10);\n  }\n\n  const s = String(v ?? '').trim();\n  let m = s.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})(?:T.*)?$/);\n  let y, mo, d;\n\n  if (m) [, y, mo, d] = m;\n  else {\n    m = s.match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})$/);\n    if (!m) throw new Error('Fecha inválida: ' + s);\n    [, d, mo, y] = m;\n  }\n\n  const t = new Date(Date.UTC(+y, +mo - 1, +d));\n\n  if (\n    t.getUTCFullYear() !== +y ||\n    t.getUTCMonth() + 1 !== +mo ||\n    t.getUTCDate() !== +d\n  ) {\n    throw new Error('Fecha inválida: ' + s);\n  }\n\n  return t.toISOString().slice(0, 10);\n}\n\nconst sumarDias = (f, n) =>\n  new Date(\n    Date.parse(f + 'T00:00:00Z') + n * DAY\n  ).toISOString().slice(0, 10);\n\nconst lunes = f =>\n  sumarDias(\n    f,\n    -((new Date(f + 'T00:00:00Z').getUTCDay() + 6) % 7)\n  );\n\nconst inicio = fecha(cfg.semana_inicio);\nconst fin = fecha(cfg.semana_fin);\n\nif (\n  lunes(inicio) !== inicio ||\n  sumarDias(inicio, 6) !== fin\n) {\n  throw new Error('El período debe ser lunes a domingo');\n}\n\nconst periodo = inicio + ' al ' + fin;\n\nfunction centavos(v) {\n  if (v === '' || v == null) return 0;\n\n  const s = String(v).trim();\n\n  if (\n    typeof v !== 'number' &&\n    !/^-?\\d+(?:[.,]\\d{1,2})?$/.test(s)\n  ) {\n    throw new Error('Importe no válido: ' + s);\n  }\n\n  const n = Number(s.replace(',', '.'));\n\n  if (!Number.isFinite(n)) {\n    throw new Error('Importe no válido: ' + s);\n  }\n\n  return Math.round(n * 100);\n}\n\nfunction semanaRecibo(comentario, fechaPago) {\n  const m = String(comentario ?? '').match(\n    /(\\d{1,2})\\/(\\d{1,2})(?:\\/(\\d{4}))?\\s*(?:al|a|hasta|-)\\s*(\\d{1,2})\\/(\\d{1,2})(?:\\/(\\d{4}))?/i\n  );\n\n  if (!m) {\n    throw new Error(\n      'Recibo sin semana identificable: ' + comentario\n    );\n  }\n\n  const [, d1, m1, y1, d2, m2, y2] = m;\n  const base = +fechaPago.slice(0, 4);\n  const opciones = [];\n\n  for (\n    const y of y1 ? [+y1] : [base - 1, base, base + 1]\n  ) {\n    try {\n      const a = fecha(d1 + '/' + m1 + '/' + y);\n\n      const b = fecha(\n        d2 + '/' + m2 + '/' +\n        (y2 ? +y2 : y + (+m2 < +m1 ? 1 : 0))\n      );\n\n      if (\n        lunes(a) === a &&\n        sumarDias(a, 6) === b &&\n        a <= fechaPago\n      ) opciones.push(a);\n\n    } catch {}\n  }\n\n  opciones.sort();\n\n  if (!opciones.length) {\n    throw new Error(\n      'Semana de recibo inválida: ' + comentario\n    );\n  }\n\n  return opciones.at(-1);\n}\n\nconst cuentas = new Map();\n\nfor (const [i, item] of $input.all().entries()) {\n\n  const r = item.json;\n\n  if (!String(r.comprobante ?? '').trim()) {\n    throw new Error('Falta comprobante en fila ' + (i + 2));\n  }\n\n  const f = fecha(r.fecha);\n\n  if (f > fin) continue;\n\n  const sucursal = String(r.sucursal ?? '').trim();\n  const fam = String(r.familia ?? '').trim().toLowerCase();\n\n  const familia =\n    fam === 'mercadería' || fam === 'mercaderia'\n      ? 'Mercadería'\n      : fam === 'insumos'\n        ? 'Insumos'\n        : '';\n\n  if (\n    !sucursal ||\n    !familia ||\n    String(r.moneda ?? '').trim() !== '$'\n  ) {\n    throw new Error(\n      'Sucursal, familia o moneda inválida en fila ' + (i + 2)\n    );\n  }\n\n  const key = JSON.stringify([sucursal, familia]);\n\n  if (!cuentas.has(key)) {\n    cuentas.set(key, {\n      sucursal,\n      familia,\n      filas: [],\n      semanas: new Map()\n    });\n  }\n\n  cuentas.get(key).filas.push({ r, f, i });\n}\n\nif (!cuentas.size) {\n  throw new Error('No hay movimientos hasta la fecha de cierre');\n}\n\nconst salida = [];\n\nfunction emitir(\n  c, s, facturas, pagos, saldo, estado, observaciones\n) {\n  salida.push({\n    json: {\n      periodo,\n      semana_inicio: s,\n      semana_fin: s ? sumarDias(s, 6) : '',\n      sucursal: c.sucursal,\n      familia: c.familia,\n      moneda: '$',\n      total_facturas: facturas / 100,\n      total_pagos: pagos / 100,\n      saldo_pendiente: saldo / 100,\n      estado,\n      observaciones,\n      fecha_ejecucion: fechaEjecucion\n    }\n  });\n}\n\nfor (const c of cuentas.values()) {\n\n  const bucket = s => {\n    if (!c.semanas.has(s)) {\n      c.semanas.set(s, {\n        facturas: 0,\n        pagos: 0\n      });\n    }\n    return c.semanas.get(s);\n  };\n\n  c.filas.sort(\n    (a, b) => a.f.localeCompare(b.f) || a.i - b.i\n  );\n\n  let saldo = 0;\n  let apertura = false;\n\n  const vistos = new Set();\n\n  for (const { r, f } of c.filas) {\n\n    const comp = String(r.comprobante).trim();\n    const debe = centavos(r.debe);\n    const haber = centavos(r.haber);\n\n    if (/^saldo inicial/i.test(comp)) {\n\n      if (\n        apertura ||\n        debe ||\n        haber ||\n        r.saldo === '' ||\n        r.saldo == null\n      ) {\n        throw new Error(\n          'Saldo inicial inválido: ' +\n          c.sucursal + ' ' + c.familia\n        );\n      }\n\n      apertura = true;\n      saldo = centavos(r.saldo);\n\n      if (saldo !== 0) {\n        emitir(\n          c, '', 0, 0, saldo,\n          'REVISAR',\n          'Saldo inicial sin desglose semanal'\n        );\n      }\n\n      continue;\n    }\n\n    if (!apertura) {\n      throw new Error(\n        'Falta saldo inicial previo: ' +\n        c.sucursal + ' ' + c.familia\n      );\n    }\n\n    if (!debe && !haber) continue;\n\n    const firma = JSON.stringify([\n      f, comp, debe, haber,\n      String(r.comentario ?? '')\n    ]);\n\n    if (vistos.has(firma)) {\n      throw new Error(\n        'Movimiento posiblemente duplicado: ' + comp\n      );\n    }\n\n    vistos.add(firma);\n\n    if (\n      /^cred\\b/i.test(comp) &&\n      debe > 0 &&\n      haber === 0\n    ) {\n      bucket(lunes(f)).facturas += debe;\n\n    } else if (\n      /^rp\\b/i.test(comp) &&\n      haber > 0 &&\n      debe === 0\n    ) {\n      bucket(\n        semanaRecibo(r.comentario, f)\n      ).pagos += haber;\n\n    } else {\n      throw new Error(\n        'Movimiento no reconocido o ambiguo: ' + comp\n      );\n    }\n\n    saldo += debe - haber;\n\n    if (\n      r.saldo !== '' &&\n      r.saldo != null &&\n      saldo !== centavos(r.saldo)\n    ) {\n      throw new Error(\n        'Saldo no coincide con el sistema: ' +\n        c.sucursal + ' ' + c.familia + ' ' + comp\n      );\n    }\n  }\n\n  if (!apertura) {\n    throw new Error(\n      'Falta saldo inicial: ' +\n      c.sucursal + ' ' + c.familia\n    );\n  }\n\n  bucket(inicio);\n\n  for (\n    const [s, b] of [...c.semanas]\n      .sort(([a], [b]) => a.localeCompare(b))\n  ) {\n\n    const saldoSemana = b.facturas - b.pagos;\n\n    emitir(\n      c,\n      s,\n      b.facturas,\n      b.pagos,\n      saldoSemana,\n      saldoSemana < 0\n        ? 'REVISAR'\n        : saldoSemana === 0\n          ? 'PAGADO'\n          : 'PENDIENTE',\n      saldoSemana < 0\n        ? 'Pago superior a facturas de la semana; verificar asignación'\n        : ''\n    );\n  }\n}\n\nreturn salida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        0
+      ],
+      "id": "ddbb9f08-ecde-4a2b-acca-a82941d7f4d2",
+      "name": "Calcular saldos semanales"
+    },
+    {
+      "parameters": {
+        "operation": "clear",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/REEMPLAZAR_ID/edit",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Saldos semanales",
+          "mode": "name"
+        },
+        "keepFirstRow": true
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        704,
+        0
+      ],
+      "id": "49ef959e-a4dc-4682-b7af-2bdb364f6215",
+      "name": "Limpiar saldos semanales",
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "return $('Calcular saldos semanales').all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "id": "50d396f2-31e7-4dbb-8607-de1e10ed9152",
+      "name": "Recuperar saldos calculados"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/REEMPLAZAR_ID/edit",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Saldos semanales",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "periodo",
+              "displayName": "periodo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "semana_inicio",
+              "displayName": "semana_inicio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "semana_fin",
+              "displayName": "semana_fin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sucursal",
+              "displayName": "sucursal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "familia",
+              "displayName": "familia",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "moneda",
+              "displayName": "moneda",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total_facturas",
+              "displayName": "total_facturas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total_pagos",
+              "displayName": "total_pagos",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "saldo_pendiente",
+              "displayName": "saldo_pendiente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "estado",
+              "displayName": "estado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "observaciones",
+              "displayName": "observaciones",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fecha_ejecucion",
+              "displayName": "fecha_ejecucion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1056,
+        0
+      ],
+      "id": "ad0f020b-7993-4253-81eb-963851ecdf81",
+      "name": "egistrar saldos semanales"
+    },
+    {
+      "parameters": {
+        "jsCode": "const registros = $('Calcular saldos semanales')\n  .all()\n  .map(item => item.json);\n\nconst cfg = $('Definir periodo de pago').first().json;\n\nconst inicio = cfg.semana_inicio;\nconst fin = cfg.semana_fin;\n\nconst observados = registros.filter(\n  r => r.estado === 'REVISAR'\n);\n\nif (observados.length > 0) {\n  throw new Error(\n    'Existen saldos que requieren revisión humana. ' +\n    'No se puede emitir el informe definitivo.'\n  );\n}\n\nconst formatoFecha = f =>\n  f.slice(8, 10) + '/' + f.slice(5, 7);\n\nconst formatoImporte = n =>\n  n.toLocaleString('es-UY', {\n    minimumFractionDigits: 0,\n    maximumFractionDigits: 2\n  });\n\nconst escapar = v => String(v)\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;')\n  .replace(/\"/g, '&quot;');\n\nconst sucursales = new Map();\nconst semanas = new Map();\n\nfor (const r of registros) {\n\n  const importe = Number(r.saldo_pendiente);\n\n  if (!Number.isFinite(importe) || importe < 0) {\n    throw new Error('Saldo inválido para el informe');\n  }\n\n  const saldo = Math.round(importe * 100);\n\n  // Total pendiente por semana\n  if (!semanas.has(r.semana_inicio)) {\n    semanas.set(r.semana_inicio, {\n      inicio: r.semana_inicio,\n      fin: r.semana_fin,\n      importe: 0\n    });\n  }\n\n  semanas.get(r.semana_inicio).importe += saldo;\n\n  // El cuadro principal incluye únicamente la semana actual\n  if (r.semana_inicio === inicio) {\n\n    if (!sucursales.has(r.sucursal)) {\n      sucursales.set(r.sucursal, {\n        sucursal: r.sucursal,\n        mercaderia: null,\n        insumos: null\n      });\n    }\n\n    const fila = sucursales.get(r.sucursal);\n\n    if (r.familia === 'Mercadería') {\n      fila.mercaderia = (fila.mercaderia ?? 0) + saldo;\n    } else if (r.familia === 'Insumos') {\n      fila.insumos = (fila.insumos ?? 0) + saldo;\n    } else {\n      throw new Error('Familia no reconocida');\n    }\n  }\n}\n\nif (!sucursales.size) {\n  throw new Error('No hay datos de la semana seleccionada');\n}\n\nfor (const s of sucursales.values()) {\n  if (s.mercaderia === null || s.insumos === null) {\n    throw new Error(\n      'Falta una familia para ' + s.sucursal\n    );\n  }\n}\n\nconst cuadro = [...sucursales.values()].map(s => ({\n  sucursal: s.sucursal,\n  mercaderia: s.mercaderia / 100,\n  insumos: s.insumos / 100,\n  total: (s.mercaderia + s.insumos) / 100\n}));\n\nconst totalMercaderia = [...sucursales.values()]\n  .reduce((a, s) => a + s.mercaderia, 0) / 100;\n\nconst totalInsumos = [...sucursales.values()]\n  .reduce((a, s) => a + s.insumos, 0) / 100;\n\nconst totalSemana = totalMercaderia + totalInsumos;\n\nconst saldosPendientes = [...semanas.values()]\n  .filter(s => s.importe > 0)\n  .sort((a, b) => a.inicio.localeCompare(b.inicio))\n  .map(s => ({\n    periodo: formatoFecha(s.inicio) +\n      ' al ' + formatoFecha(s.fin),\n    importe: s.importe / 100\n  }));\n\nconst totalAcumulado = Math.round(\n  saldosPendientes.reduce((a, s) => a + s.importe, 0) * 100\n) / 100;\n\n// Filas destinadas a Google Sheets\nconst filas = cuadro.map(s => ({\n  Sucursal: s.sucursal,\n  Mercadería: s.mercaderia,\n  Insumos: s.insumos,\n  Total: s.total\n}));\n\nfilas.push({\n  Sucursal: 'TOTAL SEMANA',\n  Mercadería: totalMercaderia,\n  Insumos: totalInsumos,\n  Total: totalSemana\n});\n\nfilas.push({\n  Sucursal: 'Saldo pendiente:',\n  Mercadería: '',\n  Insumos: '',\n  Total: ''\n});\n\nfor (const s of saldosPendientes) {\n  filas.push({\n    Sucursal: 'Pago del ' + s.periodo,\n    Mercadería: '',\n    Insumos: '',\n    Total: s.importe\n  });\n}\n\nfilas.push({\n  Sucursal: 'TOTAL ACUMULADO',\n  Mercadería: '',\n  Insumos: '',\n  Total: totalAcumulado\n});\n\n// Preparación del correo en formato HTML\nconst periodoCorreo =\n  formatoFecha(inicio) + ' al ' + formatoFecha(fin);\n\nconst estilo =\n  'border:1px solid #333;padding:5px 10px;';\n\nconst filasHTML = cuadro.map(s => `\n  <tr>\n    <td style=\"${estilo}\">${escapar(s.sucursal)}</td>\n    <td style=\"${estilo}text-align:right\">\n      ${formatoImporte(s.mercaderia)}\n    </td>\n    <td style=\"${estilo}text-align:right\">\n      ${formatoImporte(s.insumos)}\n    </td>\n    <td style=\"${estilo}text-align:right\">\n      ${formatoImporte(s.total)}\n    </td>\n  </tr>\n`).join('');\n\nconst pendientesHTML = saldosPendientes.map(s =>\n  `- Pago del ${escapar(s.periodo)}:\n  $${formatoImporte(s.importe)}`\n).join('<br>');\n\nconst html = `\n<div style=\"font-family:Arial,sans-serif;font-size:13px\">\n\n<p>Buen día, espero estén muy bien.\nEnvío detalle de pago correspondiente a la semana\ndel ${periodoCorreo}.</p>\n\n<table style=\"border-collapse:collapse\">\n  <tr>\n    <th colspan=\"4\" style=\"${estilo}background:#ccc\">\n      Pago del ${periodoCorreo}\n    </th>\n  </tr>\n  <tr>\n    <th style=\"${estilo}\">Sucursal</th>\n    <th style=\"${estilo}\">Mercadería</th>\n    <th style=\"${estilo}\">Insumos</th>\n    <th style=\"${estilo}\">Total</th>\n  </tr>\n  ${filasHTML}\n  <tr style=\"background:#ddd;font-weight:bold\">\n    <td style=\"${estilo}\">Total</td>\n    <td style=\"${estilo}\">${formatoImporte(totalMercaderia)}</td>\n    <td style=\"${estilo}\">${formatoImporte(totalInsumos)}</td>\n    <td style=\"${estilo}\">${formatoImporte(totalSemana)}</td>\n  </tr>\n</table>\n\n<p>Saldo pendiente:<br>${pendientesHTML || 'Sin saldo pendiente'}</p>\n\n<p><strong>Total: $${formatoImporte(totalAcumulado)}</strong></p>\n\n<p>Quedo a las órdenes por cualquier duda o comentario.<br>\nSaludos, buena jornada.</p>\n\n</div>`;\n\nreturn [{\n  json: {\n    periodo: periodoCorreo,\n    total_mercaderia: totalMercaderia,\n    total_insumos: totalInsumos,\n    total_semana: totalSemana,\n    total_acumulado: totalAcumulado,\n    cuadro_pago: cuadro,\n    saldos_pendientes: saldosPendientes,\n    filas_informe: filas,\n    asunto: 'Detalle de pago del ' + periodoCorreo,\n    html_correo: html,\n    requiere_revision_humana: true\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1232,
+        0
+      ],
+      "id": "31ab492d-26c7-43f7-be29-0e5244fbeac9",
+      "name": "Generar informe final de pago"
+    },
+    {
+      "parameters": {
+        "operation": "clear",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/REEMPLAZAR_ID/edit",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Informe final de pago",
+          "mode": "name"
+        },
+        "clear": "specificRange",
+        "range": "A3:D1000"
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1408,
+        0
+      ],
+      "id": "1f2570a3-1012-420c-ab41-1a6e83c1b374",
+      "name": "Clear sheet",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const informe = $('Generar informe final de pago')\n  .first().json;\n\nreturn informe.filas_informe.map(fila => ({\n  json: fila\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        0
+      ],
+      "id": "96f890d9-4f95-4356-beef-6f5af5a2bc03",
+      "name": "Preparar filas del informe"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/REEMPLAZAR_ID/edit",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Informe final de pago",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "Pago del 30/11 al 06/12"
+          ],
+          "schema": [
+            {
+              "id": "Pago del 30/11 al 06/12",
+              "displayName": "Pago del 30/11 al 06/12",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "locationDefine": {
+            "values": {
+              "headerRow": 2
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1728,
+        0
+      ],
+      "id": "6585e801-d90d-4db2-9906-6300c741e570",
+      "name": "Registrar informe final"
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $('Generar informe final de pago').first().json.asunto }}",
+        "emailType": "html",
+        "message": "={{ $('Generar informe final de pago').first().json.html_correo }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1888,
+        0
+      ],
+      "id": "9fe4a46c-6316-4b80-abe3-608dd547c9a8",
+      "name": "Generar borrador de correo final",
+      "executeOnce": true
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Definir periodo de pago",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Definir periodo de pago": {
+      "main": [
+        [
+          {
+            "node": "Leer movimientos para saldo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer movimientos para saldo": {
+      "main": [
+        [
+          {
+            "node": "Calcular saldos semanales",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular saldos semanales": {
+      "main": [
+        [
+          {
+            "node": "Limpiar saldos semanales",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limpiar saldos semanales": {
+      "main": [
+        [
+          {
+            "node": "Recuperar saldos calculados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recuperar saldos calculados": {
+      "main": [
+        [
+          {
+            "node": "egistrar saldos semanales",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "egistrar saldos semanales": {
+      "main": [
+        [
+          {
+            "node": "Generar informe final de pago",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generar informe final de pago": {
+      "main": [
+        [
+          {
+            "node": "Clear sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear sheet": {
+      "main": [
+        [
+          {
+            "node": "Preparar filas del informe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar filas del informe": {
+      "main": [
+        [
+          {
+            "node": "Registrar informe final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar informe final": {
+      "main": [
+        [
+          {
+            "node": "Generar borrador de correo final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "nodeGroups": [],
+  "tags": []
+}
