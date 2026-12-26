@@ -1,0 +1,69 @@
+{
+  "periodo": "2026-11-16 al 2026-11-22",
+  "movimientos_proveedor": [
+    {
+      "periodo": "2026-11-16 al 2026-11-22",
+      "numero_factura": "FAC-125",
+      "sucursal": "Sucursal 1",
+      "familia": "Mercadería",
+      "fecha": "2026-11-17",
+      "importe": 15000
+    },
+    {
+      "periodo": "2026-11-16 al 2026-11-22",
+      "numero_factura": "FAC-126",
+      "sucursal": "Sucursal 1",
+      "familia": "Insumos",
+      "fecha": "2026-11-18",
+      "importe": 8500
+    },
+    {
+      "periodo": "2026-11-16 al 2026-11-22",
+      "numero_factura": "FAC-210",
+      "sucursal": "Sucursal 2",
+      "familia": "Mercadería",
+      "fecha": "2026-11-19",
+      "importe": 12000
+    },
+    {
+      "periodo": "2026-11-16 al 2026-11-22",
+      "numero_factura": "FAC-101",
+      "sucursal": "Sucursal 2",
+      "familia": "Mercadería",
+      "fecha": "2026-11-16",
+      "importe": 19200
+    },
+    {
+      "periodo": "2026-11-16 al 2026-11-22",
+      "numero_factura": "FAC-304",
+      "sucursal": "Sucursal 3",
+      "familia": "Mercadería",
+      "fecha": "2026-11-19",
+      "importe": 9100
+    },
+    {
+      "periodo": "2026-11-16 al 2026-11-22",
+      "numero_factura": "FAC-306",
+      "sucursal": "Sucursal 1",
+      "familia": "Mercadería",
+      "fecha": "2026-11-21",
+      "importe": 9700
+    },
+    {
+      "periodo": "2026-11-16 al 2026-11-22",
+      "numero_factura": "FAC-203",
+      "sucursal": "Sucursal 2",
+      "familia": "Mercadería",
+      "fecha": "2026-11-18",
+      "importe": 24300
+    },
+    {
+      "periodo": "2026-11-16 al 2026-11-22",
+      "numero_factura": "FAC-305",
+      "sucursal": "Sucursal 3",
+      "familia": "Mercadería",
+      "fecha": "2026-11-19",
+      "importe": 9200
+    }
+  ]
+}

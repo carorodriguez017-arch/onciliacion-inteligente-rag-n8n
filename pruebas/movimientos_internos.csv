@@ -1,0 +1,10 @@
+﻿periodo,numero_factura,sucursal,familia,fecha,importe
+2026-11-16 al 2026-11-22,FAC-125,Sucursal 1,Mercadería,2026-11-17,15000
+2026-11-16 al 2026-11-22,FAC-126,Sucursal 1,Insumos,2026-11-18,8500
+2026-11-16 al 2026-11-22,FAC-210,Sucursal 2,Mercadería,2026-11-19,12000
+2026-11-16 al 2026-11-22,FAC-101,Sucursal 1,Mercadería,2026-11-16,18500
+2026-11-16 al 2026-11-22,FAC-101,Sucursal 1,Mercadería,2026-11-16,18500
+2026-11-16 al 2026-11-22,FAC-102,Sucursal 1,Insumos,2026-11-17,7200
+2026-11-16 al 2026-11-22,FAC-304,Sucursal 3,Insumos,2026-11-19,9100
+2026-11-16 al 2026-11-22,FAC-306,Sucursal 1,Mercadería,2026-11-20,9700
+2026-11-16 al 2026-11-22,FAC-3005,Sucursal 3,Mercadería,2026-11-19,9200

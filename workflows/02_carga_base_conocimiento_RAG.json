@@ -1,0 +1,209 @@
+{
+  "name": "Carga de base de conocimiento RAG",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -384,
+        0
+      ],
+      "id": "3df25340-f8fd-4207-b4d9-d2c365f2e23a",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "564baecf-d469-446d-a71b-8d107f79586d",
+              "name": "content",
+              "value": "Procedimiento de conciliación semanal de cuentas corrientes  La conciliación se realiza semanalmente comparando los registros internos con los estados de cuenta del proveedor, utilizando el número de factura como identificador principal.  Las facturas duplicadas deben verificarse contra los comprobantes originales antes de realizar cualquier corrección.  Las diferencias de importes, fechas, sucursales y familias deben ser revisadas por la persona responsable del control.  Los posibles errores de numeración deben confirmarse mediante el comprobante original.  La inteligencia artificial analiza las inconsistencias, identifica posibles causas y recomienda acciones, pero no está autorizada a modificar registros contables ni aprobar pagos.  Las correcciones se realizan manualmente y posteriormente se ejecuta una nueva conciliación para verificar los resultados.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        320,
+        -192
+      ],
+      "id": "10f0202e-f433-4ee1-9eb2-e2deef822833",
+      "name": "Base de conocimiento - Conciliación"
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "tableName": {
+          "__rl": true,
+          "value": "documents",
+          "mode": "list",
+          "cachedResultName": "documents"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1.4,
+      "position": [
+        272,
+        16
+      ],
+      "id": "fba0c51d-2ef1-435e-a1f8-761e540f46ee",
+      "name": "Supabase Vector Store"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        240,
+        224
+      ],
+      "id": "2bec3b01-af90-4e29-a006-0d02104f2499",
+      "name": "Embeddings Google Gemini"
+    },
+    {
+      "parameters": {
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.content }}",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "documento_id",
+                "value": "={{ $json.documento_id }}"
+              },
+              {
+                "name": "titulo",
+                "value": "={{ $json.titulo }}"
+              }
+            ]
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        432,
+        224
+      ],
+      "id": "30585432-384c-4efd-a771-fa99fc9f4dbb",
+      "name": "Default Data Loader"
+    },
+    {
+      "parameters": {
+        "jsCode": "const documentos = [\n  {\n    documento_id: \"DOC-02\",\n    titulo: \"Estructura de cuentas, sucursales y familias\",\n    content: `\nPara el caso de estudio se utiliza un escenario ilustrativo\nde 15 sucursales con una proyección a 18.\n\nCada sucursal posee dos cuentas corrientes internas,\ncorrespondientes a las familias Mercadería e Insumos.\n\nEn ese escenario se controlan 30 cuentas corrientes\ninternas y 15 estados de cuenta del proveedor.\n\nEl proveedor presenta un estado de cuenta por sucursal,\nque incluye ambas familias, pero emite facturas\nindependientes para cada familia.\n\nUna misma factura no debe dividirse entre familias.\n\nEl número de factura es el identificador principal\npara realizar la conciliación.\n\nLos campos utilizados para el control son:\nnúmero de factura, sucursal, fecha, familia e importe.\n\nEl período de conciliación comprende de lunes a domingo\ny el control se realiza semanalmente.\n`\n  },\n  {\n    documento_id: \"DOC-03\",\n    titulo: \"Criterios de clasificación de inconsistencias\",\n    content: `\nEl sistema utiliza seis estados de clasificación:\n\nCOINCIDE:\nLa factura está presente en ambas fuentes y los\ndatos comparados coinciden.\n\nDUPLICADA:\nExiste más de un registro con el mismo número\nde factura en alguna de las fuentes.\n\nFALTANTE_EN_PROVEEDOR:\nLa factura existe en los registros internos,\npero no se encuentra en el estado del proveedor.\n\nFALTANTE_EN_INTERNO:\nLa factura existe en el estado del proveedor,\npero no se encuentra en los registros internos.\n\nCON DIFERENCIAS:\nLa factura existe en ambas fuentes, pero presenta\ndiferencias de importe, fecha, sucursal o familia.\n\nPOSIBLE_ERROR_NUMERO_FACTURA:\nExisten comprobantes con números diferentes,\npero coinciden otros datos relevantes, como\nsucursal, fecha, familia e importe.\n\nEste último estado representa una hipótesis que\ndebe confirmarse mediante revisión humana.\n`\n  },\n  {\n    documento_id: \"DOC-04\",\n    titulo: \"Acciones recomendadas y corrección manual\",\n    content: `\nLas inconsistencias deben ser revisadas por el\npersonal responsable de la conciliación.\n\nPara facturas duplicadas:\nVerificar los comprobantes originales e identificar\nen qué fuente se encuentra la duplicación.\n\nPara facturas faltantes en el proveedor:\nVerificar el comprobante interno y consultar\nal proveedor cuando corresponda.\n\nPara facturas faltantes en los registros internos:\nVerificar el comprobante informado por el proveedor\ny revisar su registro en el sistema interno.\n\nPara diferencias de importes:\nComparar los valores con el comprobante original.\n\nPara diferencias de fecha, sucursal o familia:\nVerificar los datos originales y su clasificación.\n\nPara posibles errores de numeración:\nComparar los comprobantes originales y confirmar\nsi corresponden a la misma operación.\n\nLas correcciones se realizan manualmente por\nel personal autorizado.\n\nNo existe una autorización general para eliminar\no anular comprobantes contables.\n\nLa acción definitiva debe ajustarse a los\nprocedimientos internos autorizados.\n\nDespués de las correcciones se debe ejecutar\nuna nueva conciliación.\n`\n  },\n  {\n    documento_id: \"DOC-05\",\n    titulo: \"Pagos, recibos y saldos acumulados\",\n    content: `\nLa determinación del saldo pendiente de pago\nse realiza tomando como referencia los registros\ninternos de la empresa.\n\nLos pagos se realizan de forma global, pero\nsu distribución debe detallarse por sucursal\ny familia.\n\nLos identificadores de pagos pueden ser diferentes\nentre los registros internos y los del proveedor.\n\nLa frecuencia de los pagos puede variar.\n\nLos recibos registrados representan pagos\nque ya fueron regularizados.\n\nCada recibo incluye un comentario que identifica\nla semana a la que corresponde.\n\nEl saldo semanal representa el importe pendiente\nde pago por las operaciones de esa semana.\n\nEl saldo acumulado debe contemplar las semanas\nanteriores que permanezcan pendientes.\n\nPueden existir tres, cuatro o más semanas pendientes.\n\nEl informe debe identificar la composición\ndel saldo acumulado por semana.\n\nLa inteligencia artificial no puede determinar\nsaldos reales sin disponer de los datos necesarios,\nni autorizar o ejecutar pagos.\n`\n  },\n  {\n    documento_id: \"DOC-06\",\n    titulo: \"Informes, histórico y segunda conciliación\",\n    content: `\nEl workflow de conciliación genera información\nestructurada en Google Sheets.\n\nResumen general:\nContiene los registros consolidados del período,\nincluidas las facturas coincidentes y los\nindicadores por estado.\n\nDetalle de inconsistencias:\nContiene únicamente las facturas que requieren\nalgún tipo de revisión.\n\nHistorico de errores:\nConserva las inconsistencias detectadas en las\nejecuciones, incluyendo la fecha de ejecución.\n\nAnalisis IA:\nRegistra el análisis de las inconsistencias,\nsus posibles causas, prioridad y acciones\nrecomendadas por la inteligencia artificial.\n\nEl resumen general y el detalle de inconsistencias\nse actualizan en cada ejecución.\n\nEl histórico permite analizar errores recurrentes\ny apoyar la toma de decisiones.\n\nDespués de realizar las correcciones manuales,\nse deben cargar nuevamente los datos corregidos\ny ejecutar otra conciliación.\n\nSi permanecen diferencias, se debe generar\nun nuevo informe de control.\n\nEl informe final semanal debe emitirse después\nde la revisión humana y mantener el detalle\nde saldos pendientes por semana, sucursal y familia.\n`\n  },\n  {\n    documento_id: \"DOC-07\",\n    titulo: \"Responsabilidades y límites de la IA\",\n    content: `\nLa inteligencia artificial cumple una función\nde asistencia al personal responsable del control.\n\nSus responsabilidades incluyen:\n\nAnalizar inconsistencias detectadas.\nIdentificar posibles causas.\nRecomendar acciones de verificación.\nOrientar sobre los procedimientos documentados.\nFacilitar la comprensión de los resultados.\n\nLa inteligencia artificial no está autorizada a:\n\nModificar registros contables.\nEliminar o anular comprobantes.\nAprobar o ejecutar pagos.\nConfirmar correcciones sin revisión humana.\nInventar datos, saldos o procedimientos internos.\n\nLas posibles causas identificadas por la IA\ndeben considerarse hipótesis y no hechos confirmados.\n\nCuando la base de conocimiento no contiene\ninformación suficiente, el asistente debe\ncomunicar esta limitación.\n\nLas decisiones finales corresponden al\npersonal responsable.\n\nEl asistente RAG consulta documentación del\nprocedimiento, pero no dispone de acceso directo\na los movimientos contables reales ni a los\nsaldos actualizados de las cuentas.\n`\n  }\n];\n\nreturn documentos.map(doc => ({\n  json: {\n    documento_id: doc.documento_id,\n    titulo: doc.titulo,\n    content: `${doc.documento_id} - ${doc.titulo}\\n\\n${doc.content.trim()}`\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -192,
+        0
+      ],
+      "id": "dd1f7ba6-f1a8-44c9-8b9b-8bda964f2665",
+      "name": "Preparar documentos de conocimiento"
+    },
+    {
+      "parameters": {
+        "options": {
+          "reset": false
+        }
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "b9b9d9ce-b7d3-445f-945b-1c0cddde73da",
+      "name": "Loop Over Items"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Preparar documentos de conocimiento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Base de conocimiento - Conciliación": {
+      "main": [
+        []
+      ]
+    },
+    "Embeddings Google Gemini": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Supabase Vector Store",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Default Data Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "Supabase Vector Store",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar documentos de conocimiento": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Supabase Vector Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase Vector Store": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "nodeGroups": [],
+  "tags": []
+}

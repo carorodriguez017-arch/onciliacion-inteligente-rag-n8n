@@ -1,0 +1,5 @@
+{
+  "documento_id": "DOC-01",
+  "titulo": "Procedimiento general de conciliación",
+  "content": "Procedimiento de conciliación semanal de cuentas corrientes  La conciliación se realiza semanalmente comparando los registros internos con los estados de cuenta del proveedor, utilizando el número de factura como identificador principal.  Las facturas duplicadas deben verificarse contra los comprobantes originales antes de realizar cualquier corrección.  Las diferencias de importes, fechas, sucursales y familias deben ser revisadas por la persona responsable del control.  Los posibles errores de numeración deben confirmarse mediante el comprobante original.  La inteligencia artificial analiza las inconsistencias, identifica posibles causas y recomienda acciones, pero no está autorizada a modificar registros contables ni aprobar pagos.  Las correcciones se realizan manualmente y posteriormente se ejecuta una nueva conciliación para verificar los resultados."
+}
